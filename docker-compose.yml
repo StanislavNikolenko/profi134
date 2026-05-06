@@ -1,0 +1,63 @@
+services:
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - '5672:5672'
+      - '15672:15672'
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  telegram:
+    build:
+      context: .
+      dockerfile: docker/telegram.Dockerfile
+    ports:
+      - '3003:3003'
+    environment:
+      PORT: 3003
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
+
+  producer:
+    build:
+      context: .
+      dockerfile: docker/producer.Dockerfile
+    ports:
+      - '3001:3001'
+    environment:
+      PORT: 3001
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_EXCHANGE: domain.events
+      RABBITMQ_EXCHANGE_TYPE: topic
+      RABBITMQ_ROUTING_KEY: domain.event.notification
+      RABBITMQ_QUEUE: notifications
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  consumer:
+    build:
+      context: .
+      dockerfile: docker/consumer.Dockerfile
+    ports:
+      - '3002:3002'
+    environment:
+      PORT: 3002
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_EXCHANGE: domain.events
+      RABBITMQ_EXCHANGE_TYPE: topic
+      RABBITMQ_ROUTING_KEY: domain.event.notification
+      RABBITMQ_QUEUE: notifications
+      TELEGRAM_SERVICE_URL: http://telegram:3003
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      telegram:
+        condition: service_started
